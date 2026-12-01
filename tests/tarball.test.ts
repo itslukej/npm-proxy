@@ -176,6 +176,11 @@ describe('tarball downloads', () => {
     expect(second.statusCode).toBe(200);
     expect(second.rawPayload.equals(TARBALL_BYTES)).toBe(true);
     expect(upstream.requestCount('/foo/-/')).toBe(1);
+
+    const stats = (await app.inject({ method: 'GET', url: '/-/stats' })).json();
+    expect(stats.counters.tarball_cache_misses_total).toBe(1);
+    expect(stats.counters.tarball_cache_hits_total).toBe(1);
+    expect(stats.tarballCache).toEqual({ files: 1, bytes: TARBALL_BYTES.length });
   });
 
   it('does not follow upstream redirects to foreign origins', async () => {

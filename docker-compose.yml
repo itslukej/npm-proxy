@@ -22,9 +22,12 @@ services:
       MIN_AGE_EXCLUDE_PACKAGES: ${MIN_AGE_EXCLUDE_PACKAGES:-}
       MIN_AGE_EXCLUDE_VERSIONS: ${MIN_AGE_EXCLUDE_VERSIONS:-}
       TARBALL_CACHE_DIR: /cache
+      STATS_DB_PATH: /data/stats.db
     volumes:
       - tarball-cache:/cache
+      - stats:/data
     restart: unless-stopped
 
 volumes:
   tarball-cache:
+  stats:

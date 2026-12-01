@@ -87,6 +87,7 @@ All configuration is via environment variables, validated at startup:
 | `MIN_AGE_EXCLUDE_PACKAGES` | — | Comma-separated package names that bypass the age policy |
 | `MIN_AGE_EXCLUDE_VERSIONS` | — | Comma-separated exact `name@version` pairs that bypass it (e.g. `foo@1.2.3,@scope/bar@4.5.6`) |
 | `TARBALL_CACHE_DIR` | disabled | Directory for caching allowed tarballs on disk. **Unbounded** — entries are never evicted (tarballs are immutable), so mount a dedicated volume and prune externally (e.g. `tmpwatch`/cron) if disk is a concern. Orphaned `.tmp` files are swept at startup. |
+| `STATS_DB_PATH` | disabled | SQLite file that persists the `/metrics` and `/-/stats` counters across restarts (flushed every 10 s and on shutdown). Needs Node.js >= 22.13 (built-in `node:sqlite`). Keep it outside `TARBALL_CACHE_DIR` so cache pruning can't delete it. One proxy per file: replicas sharing it overwrite each other's totals. |
 | `UPSTREAM_TIMEOUT_MS` | `10000` | Upstream connect/header timeout |
 | `MAX_METADATA_BYTES` | `64 MiB` | Max decompressed upstream packument size (full packuments for big packages are tens of MB — don't set this low) |
 | `METADATA_CACHE_MAX_BYTES` | `256 MiB` | Byte cap for the in-memory packument cache (LRU eviction). Minimum 1024 — `0` is rejected rather than silently meaning "no limit". Parsed packuments are charged at 2x their serialized size to keep real heap near the cap. |
@@ -119,6 +120,7 @@ npm config get registry        # should print the proxy URL
 npm install --verbose          # watch the http fetch lines hit the proxy
 curl https://npm-proxy.example.com/health
 curl https://npm-proxy.example.com/metrics
+curl https://npm-proxy.example.com/-/stats
 ```
 
 A quick way to see the policy in action: request a package that released
@@ -133,6 +135,7 @@ recently and compare `dist-tags.latest` with the upstream's.
 | `GET/HEAD /{pkg}/-/{file}.tgz` | Age-checked tarball (403 if too young) |
 | `GET /health` | 200 when the service is up |
 | `GET /metrics` | Prometheus counters (requests, cache hits/misses, blocked versions/tarballs, upstream errors) |
+| `GET /-/stats` | The same counters as JSON, plus current cache sizes (in-memory packument cache entries/bytes, tarball disk cache files/bytes) and `since`, when counting started |
 | `GET /-/ping`, npm audit `POST`s | Proxied to upstream |
 | Other `/-/…` endpoints | 404 — `npm search` (`/-/v1/search`) and friends would leak unfiltered version data, so passthrough is default-closed |
 | `PUT`/`PATCH`/`DELETE`/`OPTIONS`/other `POST` | 405 — the proxy is strictly read-only; publishing is not supported |
@@ -160,7 +163,7 @@ different path in `src/paths.ts`.
   `NODE_ENV=development` is explicitly set.
 - Graceful shutdown on SIGTERM/SIGINT (10s deadline).
 - **No client authentication.** Anyone who can reach the proxy can install
-  through it and read `/metrics`; restrict it at the network level, or put an
+  through it and read `/metrics` and `/-/stats`; restrict it at the network level, or put an
   authenticating reverse proxy in front, if that matters.
 
 ## Limitations — read this

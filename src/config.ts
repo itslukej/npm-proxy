@@ -26,6 +26,8 @@ export interface Config {
   excludeVersions: Set<string>;
   /** Directory for the on-disk tarball cache; null disables it. */
   tarballCacheDir: string | null;
+  /** SQLite file that persists /metrics counters across restarts; null keeps them in memory. */
+  statsDbPath: string | null;
 }
 
 export class ConfigError extends Error {}
@@ -139,5 +141,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     excludePackages: new Set(listVar(env, 'MIN_AGE_EXCLUDE_PACKAGES')),
     excludeVersions,
     tarballCacheDir: env.TARBALL_CACHE_DIR?.trim() || null,
+    statsDbPath: env.STATS_DB_PATH?.trim() || null,
   };
 }

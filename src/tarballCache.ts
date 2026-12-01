@@ -24,6 +24,21 @@ export class TarballDiskCache {
     }
   }
 
+  /** ponytail: full directory scan per call; track incrementally if the cache grows into the tens of thousands of files. */
+  async usage(): Promise<{ files: number; bytes: number }> {
+    let files = 0;
+    let bytes = 0;
+    for (const entry of await readdir(this.dir)) {
+      if (!entry.endsWith('.tgz')) continue;
+      const info = await stat(path.join(this.dir, entry)).catch(() => null);
+      if (info?.isFile()) {
+        files++;
+        bytes += info.size;
+      }
+    }
+    return { files, bytes };
+  }
+
   private filePath(name: string, filename: string): string {
     return path.join(this.dir, encodeURIComponent(`${name}/-/${filename}`));
   }

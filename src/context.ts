@@ -17,6 +17,8 @@ export interface AppContext {
   metrics: Metrics;
   upstream: UpstreamClient;
   metadata: MetadataService;
+  /** The raw packument cache behind `metadata`, exposed for /-/stats. */
+  packumentCache: { size: number; bytes: number };
   /** Short-TTL cache of serialized filtered responses; the expensive filter/stringify/hash runs once per package per TTL window, not per request. */
   filteredCache: CacheStore<FilteredMetadata>;
   tarballCache: TarballDiskCache | null;

@@ -3,11 +3,11 @@ import Fastify, { LogController, type FastifyInstance, type FastifyReply, type F
 import { MemoryCache } from './cache.js';
 import type { Config } from './config.js';
 import type { AppContext, FilteredMetadata } from './context.js';
-import { MetadataService } from './metadata.js';
+import { MetadataService, type PackumentResult } from './metadata.js';
 import { Metrics } from './metrics.js';
 import { parseRegistryPath } from './paths.js';
 import { UpstreamClient } from './registry.js';
-import { handleHealth, handleMetrics } from './routes/health.js';
+import { handleHealth, handleMetrics, handleStats } from './routes/health.js';
 import { handleMetadata } from './routes/packageMetadata.js';
 import { handleMetaPassthrough, isAllowedMetaPath } from './routes/passthrough.js';
 import { handleTarball } from './routes/tarball.js';
@@ -22,15 +22,12 @@ export interface BuildOptions {
 export async function buildServer(config: Config, opts: BuildOptions = {}): Promise<FastifyInstance> {
   const now = opts.now ?? Date.now;
   const metrics = new Metrics();
+  if (config.statsDbPath) await metrics.persistTo(config.statsDbPath);
   const upstream = new UpstreamClient(config);
   // Both caches share the injectable clock so tests advancing `now` see
   // policy time and cache expiry move together.
-  const metadata = new MetadataService(
-    upstream,
-    new MemoryCache(config.metadataCacheMaxBytes, now),
-    config,
-    metrics,
-  );
+  const packumentCache = new MemoryCache<PackumentResult>(config.metadataCacheMaxBytes, now);
+  const metadata = new MetadataService(upstream, packumentCache, config, metrics);
   const filteredCache = new MemoryCache<FilteredMetadata>(
     Math.min(64 * 1024 * 1024, config.metadataCacheMaxBytes),
     now,
@@ -47,6 +44,7 @@ export async function buildServer(config: Config, opts: BuildOptions = {}): Prom
     metrics,
     upstream,
     metadata,
+    packumentCache,
     filteredCache,
     tarballCache,
     now,
@@ -97,6 +95,8 @@ export async function buildServer(config: Config, opts: BuildOptions = {}): Prom
         return handleHealth(req, reply);
       case 'metrics':
         return handleMetrics(ctx, reply);
+      case 'stats':
+        return handleStats(ctx, reply);
       case 'meta':
         if (!isAllowedMetaPath(req.method, parsed.path)) {
           return reply.code(404).send({ error: 'Not Found' });
@@ -140,7 +140,31 @@ export async function buildServer(config: Config, opts: BuildOptions = {}): Prom
     reply.code(404).send({ error: 'Not Found' });
   });
 
+  // Healthchecks and scrapes would otherwise dwarf real npm traffic.
+  const servicePaths = new Set(['/health', '/metrics', '/-/stats']);
+  app.addHook('onResponse', async (req, reply) => {
+    if (servicePaths.has(req.url.split('?')[0]!)) return;
+    metrics.inc('requests_total');
+    if (reply.statusCode < 400) metrics.inc('requests_served_total');
+  });
+
+  // ponytail: up to 10s of counts lost on a hard crash; flush per request if that ever matters.
+  const flushTimer = setInterval(() => {
+    try {
+      metrics.flush();
+    } catch (err) {
+      app.log.warn({ err }, 'failed to persist stats');
+    }
+  }, 10_000);
+  flushTimer.unref();
+
   app.addHook('onClose', async () => {
+    clearInterval(flushTimer);
+    try {
+      metrics.close();
+    } catch (err) {
+      app.log.warn({ err }, 'failed to persist stats');
+    }
     await upstream.close();
   });
 

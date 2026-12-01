@@ -65,6 +65,10 @@ export class MemoryCache<T> implements CacheStore<T> {
     return this.entries.size;
   }
 
+  get bytes(): number {
+    return this.totalBytes;
+  }
+
   private evict(key: string, entry: Entry<T>): void {
     this.entries.delete(key);
     this.totalBytes -= entry.sizeBytes;

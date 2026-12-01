@@ -4,6 +4,7 @@ export type ParsedPath =
   | { kind: 'root' }
   | { kind: 'health' }
   | { kind: 'metrics' }
+  | { kind: 'stats' }
   | { kind: 'meta'; path: string } // registry meta endpoints under /-/
   | { kind: 'metadata'; name: string }
   | { kind: 'tarball'; name: string; filename: string }
@@ -56,6 +57,7 @@ export function parseRegistryPath(rawUrl: string): ParsedPath {
   // ambiguity is the real npm package named "-": a bare /- is metadata.
   if (segments[0] === '-' && segments.length > 1) {
     const metaPath = '/-/' + segments.slice(1).join('/');
+    if (metaPath === '/-/stats') return { kind: 'stats' };
     if (!META_PATH_RE.test(metaPath)) return { kind: 'invalid', reason: 'illegal meta path' };
     return { kind: 'meta', path: metaPath };
   }
