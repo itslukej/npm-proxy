@@ -72,10 +72,12 @@ export async function handleTarball(
   if (ctx.tarballCache) {
     const cached = await ctx.tarballCache.open(name, filename);
     if (cached) {
+      ctx.metrics.inc('tarball_cache_hits_total');
       reply.header('content-type', 'application/octet-stream');
       reply.header('content-length', cached.size);
       return reply.code(200).send(cached.stream);
     }
+    ctx.metrics.inc('tarball_cache_misses_total');
   }
 
   let upstream;

@@ -18,8 +18,9 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 
-# Writable location for the optional tarball disk cache (TARBALL_CACHE_DIR=/cache).
-RUN mkdir -p /cache && chown node:node /cache
+# Writable locations for the optional tarball disk cache (TARBALL_CACHE_DIR=/cache)
+# and the stats database (STATS_DB_PATH=/data/stats.db).
+RUN mkdir -p /cache /data && chown node:node /cache /data
 
 USER node
 EXPOSE 3000

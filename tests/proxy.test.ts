@@ -1,3 +1,7 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -279,5 +283,28 @@ describe('service endpoints', () => {
     expect(res.body).toContain('npm_proxy_metadata_requests_total 1');
     expect(res.body).toContain('npm_proxy_versions_blocked_total 1');
     expect(res.body).toContain('npm_proxy_metadata_cache_misses_total 1');
+  });
+
+  it('GET /-/stats reports counters and cache sizes, persisted across restarts', async () => {
+    servePackument('statpkg', makePackument('statpkg', { '1.0.0': daysAgo(30) }));
+    const env = { STATS_DB_PATH: path.join(await mkdtemp(path.join(tmpdir(), 'stats-')), 'stats.db') };
+
+    app = await buildTestApp(upstream.url, env);
+    await app.inject({ method: 'GET', url: '/statpkg' });
+    await app.inject({ method: 'GET', url: '/nope-not-here' });
+    const first = (await app.inject({ method: 'GET', url: '/-/stats' })).json();
+    expect(first.counters.requests_total).toBe(2);
+    expect(first.counters.requests_served_total).toBe(1);
+    expect(first.metadataCache.entries).toBe(2); // statpkg + negative-cached 404
+    expect(first.metadataCache.bytes).toBeGreaterThan(0);
+    expect(first.tarballCache).toBeNull();
+    await app.close();
+
+    app = await buildTestApp(upstream.url, env);
+    const second = (await app.inject({ method: 'GET', url: '/-/stats' })).json();
+    expect(second.counters.requests_total).toBe(2); // carried over; /-/stats itself isn't counted
+    expect(second.counters.metadata_requests_total).toBe(2);
+    expect(second.since).toBe(first.since);
+    expect(second.metadataCache.entries).toBe(0);
   });
 });
